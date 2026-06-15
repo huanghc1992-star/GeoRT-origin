@@ -161,6 +161,13 @@ class HandKinematicModel:
         base_link = config["base_link"]
         joint_order = config["joint_order"]
 
+        # Upstream 的 config 里 urdf_path 多为相对路径(如 "./assets/...")。
+        # 原版默默假定 cwd 是 GeoRT 包根目录,从别处启动会让 sapien 静默
+        # 返回 None 后续访问空指针崩。统一改成相对包根解析。
+        from geort.utils.path import to_package_root
+        if not os.path.isabs(urdf_path):
+            urdf_path = str(to_package_root(urdf_path))
+
         model = HandKinematicModel(hand_urdf=urdf_path, render=render, n_hand_dof=n_hand_dof,base_link=base_link, joint_names=joint_order)
         return model 
 

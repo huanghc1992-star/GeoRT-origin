@@ -18,6 +18,7 @@ from geort.model import FKModel, IKModel
 from geort.env.hand import HandKinematicModel
 from geort.loss import chamfer_distance
 from geort.formatter import HandFormatter
+from geort.utils.device import DEVICE
 from geort.dataset import RobotKinematicsDataset, MultiPointDataset
 from datetime import datetime
 from tqdm import tqdm 
@@ -167,12 +168,12 @@ class GeoRTTrainer:
         
         # Model.
         print(self.get_keypoint_info()["joint"])
-        fk_model = FKModel(keypoint_joints=self.get_keypoint_info()["joint"]).cuda()
+        fk_model = FKModel(keypoint_joints=self.get_keypoint_info()["joint"]).to(DEVICE)
         
         # If the model exists, load it.
         fk_checkpoint_path = self.get_fk_checkpoint_path()
         if os.path.exists(fk_checkpoint_path) and not force_train:
-            fk_model.load_state_dict(torch.load(fk_checkpoint_path))
+            fk_model.load_state_dict(torch.load(fk_checkpoint_path, map_location=DEVICE))
 
         else:
             # If the model does not exist, train it.
@@ -186,8 +187,8 @@ class GeoRTTrainer:
             for epoch in range(200):
                 all_fk_error = 0
                 for batch_idx, batch in enumerate(fk_dataloader):
-                    keypoint = batch["keypoint"].cuda().float()
-                    qpos = batch["qpos"].cuda().float() 
+                    keypoint = batch["keypoint"].to(DEVICE).float()
+                    qpos = batch["qpos"].to(DEVICE).float() 
                     qpos = qpos_normalizer.normalize_torch(qpos)
                     predicted_keypoint = fk_model(qpos)
                     fk_optim.zero_grad()
@@ -211,7 +212,7 @@ class GeoRTTrainer:
         '''
 
         fk_model = self.get_robot_neural_fk_model()
-        ik_model = IKModel(keypoint_joints=self.get_keypoint_info()["joint"]).cuda()
+        ik_model = IKModel(keypoint_joints=self.get_keypoint_info()["joint"]).to(DEVICE)
         os.makedirs("./checkpoint", exist_ok=True)
 
         ik_optim = optim.AdamW(ik_model.parameters(), lr=1e-4)
@@ -269,7 +270,7 @@ class GeoRTTrainer:
             for batch_idx, batch in enumerate(point_dataloader):
                 direction_loss = 0
 
-                point = batch.cuda() # [B, N, 3]
+                point = batch.to(DEVICE) # [B, N, 3]
                 joint = ik_model(point) # [B, DOF]
                 embedded_point = fk_model(joint) # [B, N, 3]
 
@@ -298,7 +299,7 @@ class GeoRTTrainer:
                 
                 # [Chamfer loss]
                 selected_idx = np.random.randint(0, robot_points.shape[1], 2048) 
-                target = torch.from_numpy(robot_points[:, selected_idx, :]).permute(1, 0, 2).float().cuda()
+                target = torch.from_numpy(robot_points[:, selected_idx, :]).permute(1, 0, 2).float().to(DEVICE)
                 
                 chamfer_loss = 0
                 for i in range(n_keypoints):
@@ -306,7 +307,7 @@ class GeoRTTrainer:
 
                 # [Direction Loss]
                 direction = F.normalize(torch.randn_like(point), dim=-1, p=2)
-                scale = 0.001 + torch.rand(point.size(0)).cuda().unsqueeze(-1).unsqueeze(-1) * 0.01
+                scale = 0.001 + torch.rand(point.size(0)).to(DEVICE).unsqueeze(-1).unsqueeze(-1) * 0.01
                 point_delta = point + direction * scale 
 
                 joint_delta = ik_model(point_delta)
@@ -326,7 +327,7 @@ class GeoRTTrainer:
                 #     collision_loss = criterion(safe_logits, real_labels)
                 
                 # collision Loss integration pending.
-                collision_loss = torch.tensor([0.0]).cuda()
+                collision_loss = torch.tensor([0.0]).to(DEVICE)
 
                 loss = direction_loss + \
                        chamfer_loss * w_chamfer + \

@@ -5,10 +5,11 @@
 # LICENSE file in the root directory of this source tree.
 
 import torch
-import os 
+import os
 from pathlib import Path
 from geort.formatter import HandFormatter
 from geort.model import IKModel
+from geort.utils.device import DEVICE
 from geort.utils.path import to_package_root, get_checkpoint_root
 from geort.utils.config_utils import load_json, parse_config_keypoint_info, parse_config_joint_limit
 
@@ -23,15 +24,15 @@ class GeoRTRetargetingModel:
         joint_lower_limit, joint_upper_limit = parse_config_joint_limit(config)
         print(keypoint_info["joint"])
         self.human_ids = keypoint_info["human_id"]
-        self.model = IKModel(keypoint_joints=keypoint_info["joint"]).cuda()
-        self.model.load_state_dict(torch.load(model_path))
+        self.model = IKModel(keypoint_joints=keypoint_info["joint"]).to(DEVICE)
+        self.model.load_state_dict(torch.load(model_path, map_location=DEVICE))
         self.model.eval()
         self.qpos_normalizer = HandFormatter(joint_lower_limit, joint_upper_limit) # GeoRT will do normalization.
 
     def forward(self, keypoints):
         # keypoints: [N, 3]
         keypoints = keypoints[self.human_ids] # extract.
-        joint_normalized = self.model.forward(torch.from_numpy(keypoints).unsqueeze(0).reshape(1, -1, 3).float().cuda())
+        joint_normalized = self.model.forward(torch.from_numpy(keypoints).unsqueeze(0).reshape(1, -1, 3).float().to(DEVICE))
         joint_raw = self.qpos_normalizer.unnormalize(joint_normalized.detach().cpu().numpy())
         return joint_raw[0]
 
